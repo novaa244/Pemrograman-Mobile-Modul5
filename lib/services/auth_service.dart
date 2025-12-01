@@ -1,9 +1,11 @@
 import 'package:logger/logger.dart';
 import '../models/user_model.dart';
+import 'supabase_service.dart';
 
 class AuthService {
   static final AuthService _instance = AuthService._internal();
   final logger = Logger();
+  final supabaseService = SupabaseService();
 
   factory AuthService() {
     return _instance;
@@ -11,8 +13,6 @@ class AuthService {
 
   AuthService._internal();
 
-  // Simulated user database (in production, use backend API)
-  final Map<String, Map<String, dynamic>> _users = {};
   User? _currentUser;
 
   // ===========================
@@ -30,15 +30,6 @@ class AuthService {
         return {
           'success': false,
           'message': 'Semua field harus diisi',
-          'user': null,
-        };
-      }
-
-      // Check if email already exists
-      if (_users.containsKey(email)) {
-        return {
-          'success': false,
-          'message': 'Email sudah terdaftar',
           'user': null,
         };
       }
@@ -61,23 +52,37 @@ class AuthService {
         };
       }
 
-      // Simulate network delay
-      await Future.delayed(const Duration(seconds: 1));
+      // Sign up with Supabase
+      final authResponse = await supabaseService.signUpWithEmail(
+        email: email,
+        password: password,
+      );
 
-      // Create user
+      final supabaseUser = authResponse.user;
+      if (supabaseUser == null) {
+        return {
+          'success': false,
+          'message': 'Gagal membuat akun',
+          'user': null,
+        };
+      }
+
+      // Save user profile to database
+      await supabaseService.saveUserProfile(
+        userId: supabaseUser.id,
+        email: email,
+        name: name,
+        phone: phone,
+      );
+
+      // Create local User object
       final user = User(
-        id: _generateId(),
+        id: supabaseUser.id,
         email: email,
         name: name,
         phone: phone,
         createdAt: DateTime.now(),
       );
-
-      // Store user (in production, store in backend)
-      _users[email] = {
-        'user': user,
-        'password': password, // In production, hash this!
-      };
 
       logger.i('User registered: $email');
 
@@ -113,30 +118,41 @@ class AuthService {
         };
       }
 
-      // Simulate network delay
-      await Future.delayed(const Duration(seconds: 1));
+      // Sign in with Supabase
+      final authResponse = await supabaseService.signInWithEmail(
+        email: email,
+        password: password,
+      );
 
-      // Check if user exists
-      if (!_users.containsKey(email)) {
+      final supabaseUser = authResponse.user;
+      if (supabaseUser == null) {
         return {
           'success': false,
-          'message': 'Email tidak terdaftar',
+          'message': 'Email atau password salah',
           'user': null,
         };
       }
 
-      // Verify password
-      final storedPassword = _users[email]!['password'] as String;
-      if (storedPassword != password) {
+      // Get user profile from database
+      final profileData = await supabaseService.getUserProfile(supabaseUser.id);
+
+      if (profileData == null) {
         return {
           'success': false,
-          'message': 'Password salah',
+          'message': 'Data user tidak ditemukan',
           'user': null,
         };
       }
 
-      // Get user
-      final user = _users[email]!['user'] as User;
+      // Create local User object
+      final user = User(
+        id: supabaseUser.id,
+        email: profileData['email'] as String? ?? email,
+        name: profileData['name'] as String? ?? '',
+        phone: profileData['phone'] as String?,
+        createdAt: DateTime.parse(profileData['created_at'] as String? ?? DateTime.now().toIso8601String()),
+      );
+
       _currentUser = user;
 
       logger.i('User logged in: $email');
@@ -161,11 +177,12 @@ class AuthService {
   // ===========================
   Future<void> logout() async {
     try {
-      await Future.delayed(const Duration(milliseconds: 500));
+      await supabaseService.signOut();
       _currentUser = null;
       logger.i('User logged out');
     } catch (e) {
       logger.e('Logout error: $e');
+      rethrow;
     }
   }
 
@@ -174,7 +191,7 @@ class AuthService {
   // ===========================
   User? get currentUser => _currentUser;
 
-  bool get isLoggedIn => _currentUser != null;
+  bool get isLoggedIn => supabaseService.isLoggedIn;
 
   // ===========================
   // 🔵 HELPER METHODS
@@ -184,7 +201,28 @@ class AuthService {
     return emailRegex.hasMatch(email);
   }
 
-  String _generateId() {
-    return DateTime.now().millisecondsSinceEpoch.toString();
+  // Check login status and restore session
+  Future<void> checkLoginStatus() async {
+    try {
+      final supabaseUser = supabaseService.currentUser;
+      
+      if (supabaseUser != null) {
+        // User is logged in, fetch their profile
+        final profileData = await supabaseService.getUserProfile(supabaseUser.id);
+        
+        if (profileData != null) {
+          _currentUser = User(
+            id: supabaseUser.id,
+            email: profileData['email'] as String? ?? '',
+            name: profileData['name'] as String? ?? '',
+            phone: profileData['phone'] as String?,
+            createdAt: DateTime.parse(profileData['created_at'] as String? ?? DateTime.now().toIso8601String()),
+          );
+          logger.i('Session restored for: ${supabaseUser.email}');
+        }
+      }
+    } catch (e) {
+      logger.e('Error checking login status: $e');
+    }
   }
 }

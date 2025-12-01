@@ -42,6 +42,8 @@ dependencies:
   permission_handler: ^11.1.0
   intl: ^0.19.0
   latlong2: ^0.9.0
+  supabase_flutter: ^1.0.0
+  flutter_dotenv: ^5.0.0
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -55,6 +57,7 @@ dev_dependencies:
 # Dependency overrides to fix plugin compatibility
 dependency_overrides:
   flutter_compass: ^0.8.1
+  sign_in_with_apple: ^6.0.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -70,6 +73,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
    - assets/
+   - .env
   #   - images/a_dot_ham.jpeg
 
   # An image asset can refer to one or more resolution-specific "variants", see

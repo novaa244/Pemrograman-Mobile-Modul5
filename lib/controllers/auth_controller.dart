@@ -189,5 +189,7 @@ class AuthController extends GetxController {
   void _checkLoginStatus() {
     currentUser.value = authService.currentUser;
     isLoggedIn.value = authService.isLoggedIn;
+    // Check Supabase session
+    authService.checkLoginStatus();
   }
 }
